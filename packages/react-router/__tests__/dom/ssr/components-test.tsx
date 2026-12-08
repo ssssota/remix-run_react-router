@@ -10,6 +10,7 @@ import {
   Outlet,
   RouterProvider,
   Scripts,
+  unstable_useNonce,
 } from "../../../index";
 import { HydratedRouter } from "../../../lib/dom-export/hydrated-router";
 import {
@@ -733,5 +734,155 @@ describe("usePrefetchBehavior", () => {
     });
 
     expect(container.firstChild).toHaveAttribute("data-prefetch", "true");
+  });
+});
+
+describe("unstable_useNonce", () => {
+  function NonceConsumer({
+    onRender,
+  }: {
+    onRender?: (nonce: string | undefined) => void;
+  }) {
+    let nonce = unstable_useNonce();
+    onRender?.(nonce);
+    return <meta property="csp-nonce" nonce={nonce} />;
+  }
+
+  it("returns the nonce from FrameworkContext", () => {
+    let capturedNonce: string | undefined;
+    let context = mockFrameworkContext({
+      nonce: "test-nonce",
+    });
+
+    let { container } = render(
+      <FrameworkContext.Provider value={context}>
+        <NonceConsumer onRender={(nonce) => (capturedNonce = nonce)} />
+      </FrameworkContext.Provider>,
+    );
+
+    expect(capturedNonce).toBe("test-nonce");
+    expect(
+      container.ownerDocument.querySelector('meta[property="csp-nonce"]'),
+    ).toHaveAttribute("nonce", "test-nonce");
+  });
+
+  it("returns undefined when no nonce is present in FrameworkContext", () => {
+    let capturedNonce: string | undefined = "initial";
+    let context = mockFrameworkContext({});
+
+    let { container } = render(
+      <FrameworkContext.Provider value={context}>
+        <NonceConsumer onRender={(nonce) => (capturedNonce = nonce)} />
+      </FrameworkContext.Provider>,
+    );
+
+    expect(capturedNonce).toBeUndefined();
+    expect(
+      container.ownerDocument.querySelector('meta[property="csp-nonce"]'),
+    ).not.toHaveAttribute("nonce");
+  });
+
+  it("returns the nonce passed to <ServerRouter>", async () => {
+    let capturedNonce: string | undefined;
+    let staticHandlerContext = await createStaticHandler([
+      { id: "root", path: "/" },
+    ]).query(new Request("http://localhost/"));
+
+    invariant(
+      !(staticHandlerContext instanceof Response),
+      "Expected a context",
+    );
+
+    let context = mockEntryContext({
+      staticHandlerContext,
+      manifest: {
+        routes: {
+          root: {
+            hasLoader: false,
+            hasAction: false,
+            hasErrorBoundary: false,
+            id: "root",
+            module: "root.js",
+            path: "/",
+          },
+        },
+        entry: { imports: [], module: "" },
+        url: "",
+        version: "",
+      },
+      routeModules: {
+        root: {
+          default: () => (
+            <NonceConsumer onRender={(nonce) => (capturedNonce = nonce)} />
+          ),
+        },
+      },
+    });
+
+    render(
+      <ServerRouter
+        context={context}
+        url="http://localhost/"
+        nonce="server-nonce"
+      />,
+    );
+
+    expect(capturedNonce).toBe("server-nonce");
+  });
+
+  it("returns undefined when <ServerRouter> has no nonce", async () => {
+    let capturedNonce: string | undefined = "initial";
+    let staticHandlerContext = await createStaticHandler([
+      { id: "root", path: "/" },
+    ]).query(new Request("http://localhost/"));
+
+    invariant(
+      !(staticHandlerContext instanceof Response),
+      "Expected a context",
+    );
+
+    let context = mockEntryContext({
+      staticHandlerContext,
+      manifest: {
+        routes: {
+          root: {
+            hasLoader: false,
+            hasAction: false,
+            hasErrorBoundary: false,
+            id: "root",
+            module: "root.js",
+            path: "/",
+          },
+        },
+        entry: { imports: [], module: "" },
+        url: "",
+        version: "",
+      },
+      routeModules: {
+        root: {
+          default: () => (
+            <NonceConsumer onRender={(nonce) => (capturedNonce = nonce)} />
+          ),
+        },
+      },
+    });
+
+    render(<ServerRouter context={context} url="http://localhost/" />);
+
+    expect(capturedNonce).toBeUndefined();
+  });
+
+  it("throws when rendered outside of FrameworkContext", () => {
+    let consoleError = jest
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+
+    try {
+      expect(() => render(<NonceConsumer />)).toThrow(
+        "You must render this element inside a <HydratedRouter> element",
+      );
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 });

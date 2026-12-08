@@ -3,7 +3,12 @@ import { act } from "@testing-library/react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server.node";
 
-import { createMemoryRouter, Links, RouterProvider } from "../../../index";
+import {
+  createMemoryRouter,
+  Links,
+  RouterProvider,
+  unstable_useNonce,
+} from "../../../index";
 import { RSCRouterContext } from "../../../lib/context";
 import { FrameworkContext } from "../../../lib/dom/ssr/components";
 import { RemixRootDefaultErrorBoundary } from "../../../lib/dom/ssr/errorBoundaries";
@@ -15,6 +20,11 @@ import {
 import { mockFrameworkContext } from "../../utils/framework";
 
 let routeError = new ErrorResponseImpl(404, "Not Found", null);
+
+function UseNonceElement() {
+  let nonce = unstable_useNonce();
+  return <meta property="csp-nonce" nonce={nonce} suppressHydrationWarning />;
+}
 
 it.each([
   {
@@ -58,6 +68,11 @@ it.each([
     name: "default hydrate fallback developer script",
     element: <RemixRootDefaultHydrateFallback />,
     selector: "script",
+  },
+  {
+    name: "unstable_useNonce element",
+    element: <UseNonceElement />,
+    selector: 'meta[property="csp-nonce"]',
   },
 ])(
   "preserves the server nonce without hydration warnings for $name",

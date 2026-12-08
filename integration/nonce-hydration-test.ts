@@ -90,3 +90,96 @@ test("hydrates Links with a server-only nonce", async ({ page, dev }) => {
   expect(hydrationWarnings).toEqual([]);
   expect(page.errors).toEqual([]);
 });
+
+test("hydrates elements using unstable_useNonce with a server-only nonce", async ({
+  page,
+  dev,
+}) => {
+  let { port } = await dev(async ({ port }) => ({
+    "vite.config.ts": await viteConfig.basic({ port }),
+    "app/entry.server.tsx": js`
+      import { renderToReadableStream } from "react-dom/server";
+      import { ServerRouter } from "react-router";
+
+      export default async function handleRequest(request, status, headers, context) {
+        let body = await renderToReadableStream(
+          <ServerRouter context={context} url={request.url} nonce="server-nonce" />,
+          { nonce: "server-nonce" }
+        );
+        headers.set("Content-Type", "text/html");
+        headers.set("Content-Security-Policy", "style-src 'self' 'nonce-server-nonce'");
+        return new Response(body, { status, headers });
+      }
+    `,
+    "app/root.tsx": js`
+      import { useEffect, useState } from "react";
+      import {
+        Links,
+        Scripts,
+        unstable_useNonce as useNonce,
+      } from "react-router";
+
+      export default function Root() {
+        let nonce = useNonce();
+        let [count, setCount] = useState(0);
+        let [hydrated, setHydrated] = useState(false);
+        useEffect(() => setHydrated(true), []);
+        return (
+          <html>
+            <head>
+              <meta property="csp-nonce" nonce={nonce} suppressHydrationWarning />
+              <style data-test-inline-style="" nonce={nonce} suppressHydrationWarning>
+                {"button { background-color: rgb(0, 128, 0); }"}
+              </style>
+              <Links />
+            </head>
+            <body>
+              <button disabled={!hydrated} onClick={() => setCount(count + 1)}>
+                Count: {count}
+              </button>
+              <Scripts />
+            </body>
+          </html>
+        );
+      }
+    `,
+  }));
+
+  let hydrationWarnings: string[] = [];
+  page.on("console", (message) => {
+    if (
+      (message.type() === "error" || message.type() === "warning") &&
+      /hydrat|didn't match|did not match/i.test(message.text())
+    ) {
+      hydrationWarnings.push(message.text());
+    }
+  });
+
+  let response = await page.goto(`http://localhost:${port}/`);
+  let html = await response!.text();
+  expect(html).toContain(
+    '<meta property="csp-nonce" nonce="server-nonce"/>',
+  );
+  expect(html).toContain(
+    '<style data-test-inline-style="" nonce="server-nonce">',
+  );
+
+  let button = page.getByRole("button", { name: "Count: 0" });
+  await expect(button).toBeEnabled();
+  await expect(button).toHaveCSS("background-color", "rgb(0, 128, 0)");
+  await button.click();
+  await expect(page.getByRole("button", { name: "Count: 1" })).toBeVisible();
+
+  expect(
+    await page
+      .locator('meta[property="csp-nonce"]')
+      .evaluate((meta: HTMLMetaElement) => meta.nonce),
+  ).toBe("server-nonce");
+  expect(
+    await page
+      .locator("style[data-test-inline-style]")
+      .evaluate((style: HTMLStyleElement) => style.nonce),
+  ).toBe("server-nonce");
+  expect(hydrationWarnings).toEqual([]);
+  expect(page.errors).toEqual([]);
+});
