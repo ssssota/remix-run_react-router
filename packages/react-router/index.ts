@@ -162,6 +162,7 @@ export {
   useRoute as unstable_useRoute,
   useRouterState as unstable_useRouterState,
 } from "./lib/hooks";
+export { useNonce as unstable_useNonce } from "./lib/dom/ssr/csp";
 
 // Expose old RR DOM API
 export type {
